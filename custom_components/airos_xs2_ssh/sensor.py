@@ -1306,8 +1306,16 @@ class AiRXS2Sensor(SensorEntity):
 
             return self._static_value
 
-        return (self.coordinator.data or {}).get(self.key)
+        value = (self.coordinator.data or {}).get(self.key)
 
+        # Home Assistant limits entity states to 255 characters. Keep the
+        # complete command output in an attribute and expose a short state
+        # instead of allowing long routing tables, scan results, or radio
+        # statistics to be rejected as unknown.
+        if isinstance(value, str) and len(value) > 255:
+            return f"Full data in attributes ({len(value)} chars)"
+
+        return value
 
 
     @property
@@ -1315,40 +1323,31 @@ class AiRXS2Sensor(SensorEntity):
     def extra_state_attributes(self):
 
         data = self.coordinator.data or {}
+        attributes = {}
 
         if self.key == "ram_usage_percent":
 
-            return {
-
+            attributes.update({
                 key: data[key]
-
                 for key in ("mem_total_bytes", "mem_free_bytes", "mem_available_bytes")
-
                 if data.get(key) is not None
+            })
 
-            }
+        if self.key == "firmware_upgrade":
 
-        if self.key != "firmware_upgrade":
+            attributes.update({
+                key.removeprefix("firmware_upgrade_"): data[key]
+                for key in (
+                    "firmware_upgrade_installed_version",
+                    "firmware_upgrade_latest_version",
+                    "firmware_upgrade_reason",
+                    "firmware_upgrade_source",
+                )
+                if data.get(key) is not None
+            })
 
-            return None
+        value = data.get(self.key)
+        if isinstance(value, str) and len(value) > 255:
+            attributes["details"] = value
 
-        return {
-
-            key.removeprefix("firmware_upgrade_"): data[key]
-
-            for key in (
-
-                "firmware_upgrade_installed_version",
-
-                "firmware_upgrade_latest_version",
-
-                "firmware_upgrade_reason",
-
-                "firmware_upgrade_source",
-
-            )
-
-            if data.get(key) is not None
-
-        }
-
+        return attributes or None
